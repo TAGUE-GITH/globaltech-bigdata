@@ -43,7 +43,7 @@ def recuperer_point_virgule(df):
     morceaux = F.split("_ligne_invalide", ";")
     recuperable = F.col("_ligne_invalide").isNotNull() & (F.size(morceaux) == len(COLONNES))
     for i, c in enumerate(COLONNES):
-        df = df.withColumn(c, F.when(recuperable, morceaux.getItem(i)).otherwise(F.col(c)))
+        df = df.withColumn(c, F.when(recuperable, morceaux.getItem(i)).otherwise(F.col(c)))   
     return (df.withColumn("separateur_corrige", recuperable)
               .withColumn("_ligne_invalide",
                           F.when(recuperable, None).otherwise(F.col("_ligne_invalide"))))
