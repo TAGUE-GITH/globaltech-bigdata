@@ -92,6 +92,7 @@ docs/                     documentation
 
 | Document | Contenu |
 |---|---|
+| [rapport-technique.md](docs/rapport-technique.md) | **Rapport technique** : choix justifiés et résultats, lot par lot |
 | [architecture.md](docs/architecture.md) | Schéma légendé, composants, choix justifiés |
 | [dictionnaire-donnees.md](docs/dictionnaire-donnees.md) | Toutes les tables, de la source au Gold, et les règles métier |
 | [runbook.md](docs/runbook.md) | Exploitation : livraisons, streaming, surveillance, incidents |
