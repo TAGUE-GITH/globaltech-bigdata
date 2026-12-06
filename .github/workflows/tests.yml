@@ -1,0 +1,32 @@
+# Pipeline d'intégration continue : à chaque push et à chaque Pull Request,
+# GitHub lance les tests pytest sur une machine Linux neuve.
+# Le résultat (coche verte ou croix rouge) s'affiche dans la Pull Request.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Python 3.12 (même version que le cluster)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer Java 17 (nécessaire à Spark)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Installer les dépendances (pyspark, pytest)
+        run: pip install -r requirements.txt
+
+      - name: Lancer les tests
+        run: pytest -v tests
