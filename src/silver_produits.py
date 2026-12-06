@@ -37,10 +37,6 @@ def lire_historique_bronze(spark, conf, date):
 def normaliser(df):
     for c in COLONNES:
         df = df.withColumn(c, F.when(F.trim(c) == "", None).otherwise(F.trim(c)))
-    # Même famille écrite de plusieurs façons (AUTOMATISME, automatisme, Automatisme) :
-    # première lettre en majuscule, le reste en minuscules -> Automatisme
-    for c in ["family", "category"]:
-        df = df.withColumn(c, F.concat(F.upper(F.substring(c, 1, 1)), F.lower(F.expr(f"substring({c}, 2)"))))
     return (df
             # Prix au format français "205,16" -> 205.16
             .withColumn("prix_lu", F.regexp_replace("unit_price_eur", ",", ".").cast("decimal(12,2)"))
