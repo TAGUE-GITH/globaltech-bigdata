@@ -1,134 +1,114 @@
 # GlobalTech Industries : plateforme Big Data
 
-Projet du module Big Data et traitement massif (Hadoop, Spark), année 2026-2027.
-Date de rendu : **7 décembre 2026**.
+Prototype de plateforme Big Data pour le pilotage logistique et industriel de GlobalTech Industries : collecte, nettoyage, historisation et analyse des commandes, produits, clients, logs web et capteurs, sur **Hadoop 3.5.0 (HDFS, YARN)** et **Apache Spark 3.5.9**.
 
-## Équipe et rôles
+Projet du module Big Data et traitement massif, année 2026-2027. Rendu : 7 décembre 2026.
 
-Le groupe compte trois membres. Les quatre rôles proposés par l'énoncé sont répartis ainsi :
+## Équipe
 
 | Membre | Rôle | Lots principaux |
 |---|---|---|
-| Franck Tague | Architecte plateforme et streaming | Lots 1, 2 et 5, volet HDFS du Lot 7 |
-| Sephora Tamko | Data engineer batch et performance | Lots 3, 4 et 6, volet Spark du Lot 7 |
-| Ornelle Kouaye | Responsable qualité et delivery | Lots 0, 8 et 9 |
+| Franck Tague | Architecte plateforme et streaming | 1 (cluster), 2 (Bronze), 5 (streaming), 7 (volet HDFS), 8 (panne) |
+| Sephora Tamko | Data engineer batch et performance | 3 (Silver), 4 (Gold), 6 (MapReduce contre Spark), 7 (benchmark) |
+| Ornelle Kouaye | Responsable qualité et delivery | 0 (cadrage), 3 (clients), 8 (tests, CI), 9 (documentation) |
 
-Le Lot 5 revient à la plateforme car le flux est lu depuis HDFS. Le Lot 6 revient au batch car il s'agit d'un calcul de chiffre d'affaires. Le Lot 7 est partagé entre son volet HDFS et son volet Spark.
+Le groupe compte trois membres : les quatre rôles de l'énoncé sont répartis ainsi. Chaque Pull Request est relue par un autre membre. Suivi des tâches : tableau GitHub Projects « GlobalTech Big Data ».
 
-Chaque membre contribue à au moins deux lots. Chaque Pull Request est relue par un autre membre.
-## Planning
+## Architecture
 
-| Période | Objectif | Jalon |
+```
+Sources (CSV, logs, JSON)
+   │  deposer_livraison.sh / stream_replay.py
+   ▼
+HDFS /datalake : landing ─► bronze ─► silver ─► gold        (+ rejects, checkpoints)
+                 Spark 3.5 sur YARN (batch et streaming)
+```
+
+| Couche | Contenu | Programme |
 |---|---|---|
-| 17 au 20 nov. | Cadrage, kit v3, cluster Docker opérationnel | J1 |
-| 21 au 26 nov. | HDFS et Bronze, Silver, début du streaming | J2 |
-| 27 nov. au 2 déc. | Gold, streaming, MapReduce contre Spark, tests et CI | J3 |
-| 3 au 5 déc. | Benchmark, panne d'un DataNode, erasure coding | J4 |
-| 6 et 7 déc. | Rapport, runbook, répétition de la soutenance | Rendu |
+| Bronze | Copie brute sans perte, Parquet, partitionnée par date d'ingestion, rejeu sans doublon | `src/bronze.py` |
+| Silver | Typage, contrôles qualité en un passage, rejets avec motif, dédoublonnage, SCD type 2 des produits, pseudonymisation | `src/silver_*.py` |
+| Gold | Modèle en étoile et 8 indicateurs | `src/gold.py` |
+| Streaming | Agrégats par minute et alertes sur seuil des capteurs | `src/streaming_capteurs.py` |
 
-Les dates officielles des jalons restent à confirmer par l'enseignante.
+Schéma détaillé et justification des choix : [docs/architecture.md](docs/architecture.md).
 
-## Organisation
+## Démarrage rapide
 
-- Suivi des tâches : tableau GitHub Projects « GlobalTech Big Data »
-- Une branche par tâche, fusion dans `main` uniquement par Pull Request relue
+Prérequis : Docker Desktop (10 Go de mémoire au moins), Git, le kit étudiant v3.
 
----
-
-
-
-
-# Squelette projet Big Data : GlobalTech Industries
-
-Le code initial ne contient volontairement pas la solution. Objectif : ingestion, couches bronze / silver / gold, analyses batch, streaming capteurs (voir l'énoncé).
-
-## Données
-
-Les données sont livrées en trois fois, aux jalons **J1, J2 et J3**. Elles sont produites par un générateur à graine fixe : un même jour livré deux fois est strictement identique (utile pour tester le rejeu sans doublon).
-
-`data/echantillon/J1/` contient un **petit échantillon** (100 000 commandes) de même structure que les vraies livraisons, pour développer en local en attendant J1. Les volumes réels sont d'environ 4 millions de commandes par livraison.
-
-Les anomalies ne sont pas listées : à vous de les découvrir, de les mesurer et de les traiter.
-
-### Organisation d'une livraison
-
-```
-J1/
-  commandes/commandes_J1_part-0001.csv ...   en-tête répété dans chaque part
-  produits/produits_J1.csv
-  clients/clients_J1.csv
-  logs_web/access_J1_part-0001.log ...
-  capteurs/capteurs_20260131T080005.jsonl ... un fichier par tranche de 5 s
+```powershell
+git clone https://github.com/TAGUE-GITH/globaltech-bigdata.git
+cd globaltech-bigdata
+# copier skeleton/data/echantillon du kit dans data/
+docker compose up -d --build
+docker exec spark-client spark-submit tools/verif_cluster.py      # doit afficher "Cluster OK"
 ```
 
-| Livraison | Commandes | Produits | Clients |
-|---|---|---|---|
-| J1 | janvier 2026 | historique complet des versions jusqu'au 31/01/2026 | extraction complète |
-| J2 | février 2026 | nouvelles versions uniquement (delta) | nouveaux clients et mises à jour (delta) |
-| J3 | mars 2026 | nouvelles versions uniquement (delta) | delta |
+Guide complet, validé par un tiers en 6 minutes : [docs/guide-relance.md](docs/guide-relance.md).
 
-### Dictionnaire des fichiers bruts
+## Exécuter la chaîne complète sur J1
 
-**Commandes** (CSV, séparateur virgule, UTF-8)
+```powershell
+docker exec namenode bash /opt/project/tools/init_hdfs.sh
+docker exec namenode bash /opt/project/tools/deposer_livraison.sh J1
+docker exec spark-client spark-submit src/bronze.py J1
+docker exec spark-client spark-submit src/silver_logs.py J1
+docker exec spark-client spark-submit src/silver_commandes.py J1
+docker exec spark-client spark-submit src/silver_produits.py J1
+docker exec spark-client spark-submit src/silver_clients.py J1
+docker exec spark-client spark-submit src/gold.py
+```
 
-| Colonne | Description |
+Livraisons suivantes, streaming et surveillance : [docs/runbook.md](docs/runbook.md).
+
+## Résultats sur J1
+
+| Étape | Résultat |
 |---|---|
-| `order_id` | identifiant de commande |
-| `order_ts` | date et heure de commande, ISO 8601 sans fuseau, heure de Paris |
-| `customer_id` | identifiant client |
-| `product_id` | identifiant produit |
-| `quantity` | quantité commandée |
-| `unit_price_eur` | prix unitaire facturé (EUR), après remise éventuelle |
-| `country` | pays de livraison, code ISO 3166-1 alpha-2 |
-| `warehouse_id` | entrepôt expéditeur |
-| `channel` | `web`, `edi`, `commercial`, `partenaire` |
-| `status` | `COMPLETED`, `SHIPPED`, `CANCELLED`, `RETURNED` |
+| Bronze | 156 919 lignes ingérées sans perte (4 sources), rejeu sans doublon |
+| Silver commandes | 98 434 propres + 1 585 rejets + 1 181 doublons = 101 200 |
+| Gold | CA hors annulations 111 007 357,72 € ; incident web détecté le 7 janvier à 13 h |
+| Streaming | 60 alertes, identiques après un arrêt brutal et deux reprises |
+| Panne d'un DataNode | Aucune perte ; détection en 10 min 41 (calcul : 10 min 30) |
+| MapReduce contre Spark | Résultats identiques ; Spark 3,7 fois plus rapide |
+| Benchmark | De 8,7 s (naïf) à 0,8 s (optimisé) sur le même indicateur |
 
-Le schéma peut évoluer d'une livraison à l'autre.
+## Structure du dépôt
 
-**Produits** (CSV) : une ligne = une version d'un produit.
+```
+conf/app.json             configuration externalisée (chemins, dates des livraisons, partitions)
+docker/                   images Hadoop et Spark du projet
+docker-compose.yml        cluster : NameNode, 3 DataNodes, YARN, Spark History Server, poste client
+hadoop.env                configuration Hadoop (HDFS, YARN, MapReduce)
+src/                      traitements Spark (Bronze, Silver, Gold, streaming, benchmark)
+tests/                    tests pytest (lancés par la CI à chaque push)
+tools/                    scripts d'exploitation (HDFS, dépôt, rejeu, MapReduce, erasure coding)
+docs/                     documentation
+.github/workflows/        pipeline CI
+```
 
-| Colonne | Description |
+## Documentation
+
+| Document | Contenu |
 |---|---|
-| `product_id`, `product_name` | identifiant et libellé |
-| `family`, `category` | famille et catégorie (peuvent changer dans le temps) |
-| `unit_price_eur` | prix catalogue (EUR) |
-| `updated_at` | date à partir de laquelle la version s'applique |
-| `extracted_at` | date et heure de l'extraction depuis le système source |
+| [architecture.md](docs/architecture.md) | Schéma légendé, composants, choix justifiés |
+| [dictionnaire-donnees.md](docs/dictionnaire-donnees.md) | Toutes les tables, de la source au Gold, et les règles métier |
+| [runbook.md](docs/runbook.md) | Exploitation : livraisons, streaming, surveillance, incidents |
+| [guide-relance.md](docs/guide-relance.md) | Installer et relancer le cluster |
+| [arborescence-hdfs.md](docs/arborescence-hdfs.md) | Arborescence, droits, quotas |
+| [couche-bronze.md](docs/couche-bronze.md) | Ingestion sans perte et rejeu |
+| [anomalies-j1.md](docs/anomalies-j1.md) | Anomalies mesurées et décisions de l'équipe |
+| [couche-silver.md](docs/couche-silver.md), [silver-produits.md](docs/silver-produits.md), [silver-clients.md](docs/silver-clients.md) | Nettoyage, SCD type 2, pseudonymisation |
+| [couche-gold.md](docs/couche-gold.md) | Modèle en étoile et indicateurs |
+| [streaming.md](docs/streaming.md) | Capteurs : fenêtres, watermark, reprise |
+| [mapreduce-vs-spark.md](docs/mapreduce-vs-spark.md) | Comparaison chiffrée |
+| [benchmark.md](docs/benchmark.md) | Leviers de performance, skew, cache, plans d'exécution |
+| [erasure-coding.md](docs/erasure-coding.md) | Réplication 3 contre erasure coding |
+| [fiche-incident-datanode.md](docs/fiche-incident-datanode.md) | Panne d'un DataNode |
 
-**Clients** (CSV, champs texte éventuellement entre guillemets) : `customer_id, company_name, contact_first_name, contact_last_name, email, phone, country, city, segment, created_at, updated_at`. Contient des **données personnelles**.
+## Qualité
 
-**Logs web** (texte) : format Apache *combined*, suivi du temps de réponse en millisecondes.
-
-```
-203.0.113.12 - - [07/Jan/2026:14:21:03 +0100] "GET /catalogue/produit/P00042 HTTP/1.1" 200 5123 "-" "Mozilla/5.0 ..." 84
-```
-
-**Capteurs** (JSON Lines) : `event_id, sensor_id, machine_id, site, country, metric, value, unit, event_time` (ISO 8601 avec fuseau). Le nom de fichier donne l'heure d'arrivée ; `event_time` donne l'heure de mesure.
-
-### Règles métier
-
-| Règle | Valeur |
-|---|---|
-| Fuseau horaire de référence | Europe/Paris |
-| Prix applicable | version produit en vigueur à `order_ts` (SCD type 2) |
-| Seuils d'alerte capteurs | température > 85 °C, vibration > 12 mm/s, pression > 8 bar |
-| Chiffre d'affaires | `quantity × unit_price_eur`, commandes non annulées |
-
-## Simuler le flux capteurs
-
-`tools/stream_replay.py` dépose un fichier toutes les 5 s dans un dossier d'atterrissage (dépôt atomique : Spark ne lit jamais un fichier à moitié copié).
-
-```bash
-# en local
-python tools/stream_replay.py --src data/echantillon/J1/capteurs --dest /tmp/landing/capteurs
-# vers HDFS, depuis un conteneur qui dispose de la commande hdfs
-python tools/stream_replay.py --src /opt/project/data/J1/capteurs --hdfs-dest /data/landing/capteurs
-# accéléré x10 ; reprise à partir du 200e fichier (test de reprise après arrêt)
-python tools/stream_replay.py --src ... --dest ... --speed 10 --start-at 200
-```
-
-## Remarques sur le squelette
-
-- `docker-compose.yml` lance Spark en mode *standalone*. Le lot 1 demande un cluster HDFS + YARN (NameNode, au moins 2 DataNodes, ResourceManager, NodeManagers, Spark History Server) : ce fichier est un point de départ à remplacer.
-- Les images `bitnami/*` ne sont plus publiées sur `docker.io/bitnami` depuis septembre 2025 : choisissez vos images et justifiez ce choix.
+- Code en modules (`src/commun.py`, `src/qualite.py` partagés), configuration dans `conf/app.json`.
+- Tests pytest sur les cas limites et les règles métier (`tests/`), lancés par GitHub Actions à chaque push.
+- Toutes les modifications passent par une Pull Request relue.
